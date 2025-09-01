@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Toggl Timer 2</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Roboto+Mono:wght@400;700&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: rgba(0,0,0,0.15); }
+    #timer-display { font-family: 'Roboto Mono', monospace; }
+</style>
+</head>
+<body class="text-white flex flex-col items-center justify-center min-h-screen p-4 gap-4">
+
+<div class="w-full max-w-md flex flex-col items-center text-center gap-3">
+    <h1 class="text-xl md:text-2xl font-bold text-gray-400">Toggl Timer 2</h1>
+
+    <div id="status-display" class="w-full flex flex-col items-center gap-2">
+        <div id="project-description" class="hidden text-xl md:text-2xl font-semibold truncate w-full px-2"></div>
+        <div id="timer-display" class="hidden text-5xl md:text-6xl font-extrabold tracking-tight">
+            <span id="minutes">00</span>:<span id="seconds">00</span>
+        </div>
+        <div id="start-time" class="hidden text-sm text-gray-400"></div>
+        <div id="status-message" class="text-lg md:text-xl font-semibold mb-2">讀取中...</div>
+    </div>
+
+    <input type="text" id="new-task-desc" placeholder="新任務描述" class="p-2 rounded w-full text-black"/>
+    <button id="start-btn" class="bg-gray-600 px-4 py-2 rounded hover:bg-gray-500">開始新任務</button>
+    <button id="stop-btn" class="bg-red-600 px-4 py-2 rounded hover:bg-red-500">結束當下任務</button>
+    <input type="text" id="edit-desc" placeholder="修改描述" class="p-2 rounded w-full text-black"/>
+    <button id="edit-btn" class="bg-blue-600 px-4 py-2 rounded hover:bg-blue-500">修改描述</button>
+</div>
+
+<script>
+const PROXY_URL = "/api/TTTT2";
+const statusMessage = document.getElementById('status-message');
+const projectDescription = document.getElementById('project-description');
+const timerDisplay = document.getElementById('timer-display');
+const startTimeDiv = document.getElementById('start-time');
+
+let timerInterval = null;
+let currentTimerId = null;
+
+function formatTime(totalSeconds) {
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    const pad = (num) => String(num).padStart(2,'0');
+    return `${pad(minutes)}:${pad(seconds)}`;
+}
+
+function formatStartTime(date) {
+    return date.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+}
+
+async function fetchTogglTimer() {
+    try {
+        const res = await fetch(PROXY_URL);
+        const data = await res.json();
+
+        if (timerInterval) clearInterval(timerInterval);
+
+        if (data.current_timer && data.current_timer.id) {
+            const entry = data.current_timer;
+            const desc = entry.description || "（無描述）";
+            const startTime = new Date(entry.start);
+            currentTimerId = entry.id;
+
+            statusMessage.classList.add('hidden');
+            projectDescription.classList.remove('hidden');
+            timerDisplay.classList.remove('hidden');
+            startTimeDiv.classList.remove('hidden');
+
+            projectDescription.textContent = desc;
+            projectDescription.title = desc;
+            startTimeDiv.textContent = `( start at: ${formatStartTime(startTime)} )`;
+
+            function updateElapsed() {
+                const now = new Date();
+                const diffInSeconds = Math.floor((now - startTime)/1000);
+                const [minutes, seconds] = formatTime(diffInSeconds).split(':');
+                document.getElementById('minutes').textContent = minutes;
+                document.getElementById('seconds').textContent = seconds;
+            }
+            updateElapsed();
+            timerInterval = setInterval(updateElapsed, 1000);
+
+        } else {
+            currentTimerId = null;
+            if (timerInterval) clearInterval(timerInterval);
+            timerDisplay.classList.add('hidden');
+            projectDescription.classList.add('hidden');
+            startTimeDiv.classList.add('hidden');
+            statusMessage.classList.remove('hidden');
+            statusMessage.textContent = "目前沒有計時";
+        }
+    } catch(err) {
+        console.error(err);
+        if (timerInterval) clearInterval(timerInterval);
+        timerDisplay.classList.add('hidden');
+        projectDescription.classList.add('hidden');
+        startTimeDiv.classList.add('hidden');
+        statusMessage.classList.remove('hidden');
+        statusMessage.textContent = "讀取失敗，請檢查網路或 API 設定";
+    }
+}
+
+// 開始新任務
+document.getElementById('start-btn').onclick = async () => {
+    const desc = document.getElementById('new-task-desc').value.trim();
+    if(!desc) return alert("請輸入任務描述");
+    await fetch(PROXY_URL, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({description: desc})});
+    fetchTogglTimer();
+};
+
+// 結束當前任務
+document.getElementById('stop-btn').onclick = async () => {
+    if(!currentTimerId) return alert("目前沒有任務正在進行");
+    await fetch(PROXY_URL, { method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id: currentTimerId})});
+    fetchTogglTimer();
+};
+
+// 修改描述
+document.getElementById('edit-btn').onclick = async () => {
+    const newDesc = document.getElementById('edit-desc').value.trim();
+    if(!currentTimerId || !newDesc) return alert("請輸入描述或沒有正在進行的任務");
+    await fetch(PROXY_URL, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id: currentTimerId, description: newDesc})});
+    fetchTogglTimer();
+};
+
+window.onload = function() {
+    fetchTogglTimer();
+    setInterval(fetchTogglTimer, 30000);
+};
+</script>
+</body>
+</html>
